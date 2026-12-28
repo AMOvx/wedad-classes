@@ -1,0 +1,32 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "classes": {
+      "$classId": {
+        "sessions": {
+          "$sessionId": {
+            ".read": "auth != null && auth.token.email_verified === true && auth.token.email === 'wedadmuneer40@gmail.com'",
+            ".write": "auth != null && auth.token.email_verified === true && auth.token.email === 'wedadmuneer40@gmail.com'",
+            "control": {
+              ".read": "auth != null",
+              ".write": "auth != null && auth.token.email_verified === true && auth.token.email === 'wedadmuneer40@gmail.com'"
+            },
+            "students": {
+              "$uid": {
+                ".read": "auth != null && (auth.uid === $uid || (auth.token.email_verified === true && auth.token.email === 'wedadmuneer40@gmail.com'))",
+                ".write": "auth != null && (auth.uid === $uid || (auth.token.email_verified === true && auth.token.email === 'wedadmuneer40@gmail.com'))"
+              }
+            },
+            "feedback": {
+              "$uid": {
+                ".read": "auth != null && (auth.uid === $uid || (auth.token.email_verified === true && auth.token.email === 'wedadmuneer40@gmail.com'))",
+                ".write": "auth != null && auth.token.email_verified === true && auth.token.email === 'wedadmuneer40@gmail.com'"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
