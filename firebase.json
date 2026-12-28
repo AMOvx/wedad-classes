@@ -1,5 +1,18 @@
 {
   "database": {
     "rules": "database.rules.json"
+  },
+  "auth": {
+    "providers": {
+      "anonymous": true,
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Wedad Classroom Studio",
+        "supportEmail": "wedadmuneer40@gmail.com",
+        "authorizedRedirectUris": [
+          "https://wedad-classroom-studio.firebaseapp.com/__/auth/handler"
+        ]
+      }
+    }
   }
 }
