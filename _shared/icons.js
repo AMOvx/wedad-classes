@@ -1,5 +1,6 @@
 /* Clean Lucide-spec 1.5-stroke inline SVG icons (zero external dependency).
  * Directional icons carry .icon-directional so RTL mirrors only arrows/chevrons/undo.
+ * Supports Crossfade Icons with Blur (.icon-morph) for stateful icon transitions.
  */
 
 const PATHS = {
@@ -87,6 +88,24 @@ const PATHS = {
   'log-out': {
     directional: true,
     d: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>'
+  },
+  'sun': {
+    d: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
+  },
+  'moon': {
+    d: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'
+  },
+  'grip': {
+    d: '<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>'
+  },
+  'book-open': {
+    d: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>'
+  },
+  'sliders': {
+    d: '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>'
+  },
+  'cloud': {
+    d: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>'
   }
 };
 
@@ -106,4 +125,26 @@ export function createIcon(name) {
   svg.innerHTML = def.d;
   span.appendChild(svg);
   return span;
+}
+
+/**
+ * Crossfade Icons with Blur:
+ * Renders two stacked icon layers and smoothly crossfades + unblurs between active state 'a' and 'b'.
+ */
+export function createMorphIcon(iconA, iconB, isB = false) {
+  const wrap = document.createElement('span');
+  wrap.className = 'icon-morph';
+  wrap.dataset.state = isB ? 'b' : 'a';
+  wrap.setAttribute('aria-hidden', 'true');
+
+  const layerA = createIcon(iconA);
+  layerA.classList.add('icon-morph-a');
+  const layerB = createIcon(iconB);
+  layerB.classList.add('icon-morph-b');
+
+  wrap.append(layerA, layerB);
+  wrap.setState = (nextIsB) => {
+    wrap.dataset.state = nextIsB ? 'b' : 'a';
+  };
+  return wrap;
 }

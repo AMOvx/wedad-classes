@@ -1,7 +1,8 @@
 /* Wedad Classroom Studio — Interactive Student Runner & Router
- * Renders any class-data.js into an interactive, real-time synced student worksheet,
- * or boots TeacherDashboard when ?mode=teacher or #teacher is present.
- * All dynamic/student strings use textContent (zero untrusted innerHTML sinks).
+ * Incorporates all 8 kinetic interactions:
+ *   Dark Mode Wipe, Text Decode on slide/tab switch, Toggle Squash (Ask for help),
+ *   Magnetic Buttons, Bottom Slide Tabs with Tab Pill Glide, Button-to-Progress Submit,
+ *   Velocity Tilt Drag on Pair Matching cards, and Crossfade Icons with Blur.
  */
 
 import { applyLang, createLangSwitcher, formatNum, getLang, pickText, t } from './i18n.js';
@@ -9,6 +10,16 @@ import { createIcon } from './icons.js';
 import { createSyncEngine } from './sync-engine.js';
 import { bindAccessibleFormValidation, showToast } from './dialog-utils.js';
 import { mountTeacherDashboard } from './teacher-dashboard.js';
+import {
+  attachVelocityDrag,
+  createBottomTabBar,
+  createProgressButton,
+  createSquashToggle,
+  createThemeWipeButton,
+  decodeText,
+  initThemeSync,
+  makeMagnetic
+} from './kinetics.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -68,12 +79,15 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
   let currentSlide = 0;
   let needsHelp = false;
   let submitted = false;
-  let saveState = 'saved'; // 'saved' | 'saving' | 'offline'
+  let saveState = 'saved';
   let saveTimer = null;
   let unsubSignals = null;
+  let shouldDecodeSlide = false;
+  let activeDock = null;
   const draftKey = `wedad_draft_${classData.id}_${sync.sessionId}`;
 
-  // Restore local draft if student returns on same device
+  initThemeSync();
+
   let savedDraft = null;
   try {
     const raw = localStorage.getItem(draftKey);
@@ -103,9 +117,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     head.append(title);
 
     const body = el('div', 'dialog-body');
-    const p = el('p', 'hub-subtitle', t('pausedBody', lang));
-    body.append(p);
-
+    body.append(el('p', 'hub-subtitle', t('pausedBody', lang)));
     pauseDialog.append(head, body);
 
     if (control.paused && studentUid) {
@@ -124,30 +136,33 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     } catch {}
   }
 
+  async function flushCloudSave() {
+    persistLocalDraft();
+    if (!studentUid) return;
+    saveState = 'saving';
+    updateSaveIndicator();
+    try {
+      await sync.saveStudentPatch(studentUid, {
+        answers,
+        currentSlide,
+        needsHelp,
+        submitted
+      });
+      saveState = 'saved';
+    } catch {
+      saveState = 'offline';
+    }
+    updateSaveIndicator();
+  }
+
   function queueCloudSave(immediate = false) {
     persistLocalDraft();
     if (!studentUid) return;
     saveState = 'saving';
     updateSaveIndicator();
-
-    const flush = async () => {
-      try {
-        await sync.saveStudentPatch(studentUid, {
-          answers,
-          currentSlide,
-          needsHelp,
-          submitted
-        });
-        saveState = 'saved';
-      } catch {
-        saveState = 'offline';
-      }
-      updateSaveIndicator();
-    };
-
     clearTimeout(saveTimer);
-    if (immediate) flush();
-    else saveTimer = setTimeout(flush, 850);
+    if (immediate) flushCloudSave();
+    else saveTimer = setTimeout(flushCloudSave, 850);
   }
 
   let saveIndicatorEl = null;
@@ -176,8 +191,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     mark.src = '../_shared/icon.svg';
     mark.alt = '';
     mark.className = 'brand-mark';
-    const titleSpan = el('span', '', pickText(classData.title, lang));
-    brand.append(mark, titleSpan);
+    brand.append(mark, el('span', '', pickText(classData.title, lang)));
 
     const meta = el('div', 'topbar-meta');
 
@@ -186,15 +200,19 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
       updateSaveIndicator();
       meta.appendChild(saveIndicatorEl);
 
-      const helpBtn = el('button', needsHelp ? 'btn btn--sm btn--active' : 'btn btn--sm btn--secondary');
-      helpBtn.type = 'button';
-      helpBtn.append(createIcon('hand'), el('span', '', needsHelp ? t('handRaised', lang) : t('raiseHand', lang)));
-      helpBtn.addEventListener('click', () => {
-        needsHelp = !needsHelp;
-        queueCloudSave(true);
-        render();
+      // Toggle Squash + Crossfade Blur Icon for "Ask for help"
+      const helpSwitch = createSquashToggle({
+        label: needsHelp ? t('handRaised', lang) : t('raiseHand', lang),
+        checked: needsHelp,
+        iconOff: 'hand',
+        iconOn: 'check',
+        onChange: (next) => {
+          needsHelp = next;
+          helpSwitch.updateLabel(needsHelp ? t('handRaised', lang) : t('raiseHand', lang));
+          queueCloudSave(true);
+        }
       });
-      meta.appendChild(helpBtn);
+      meta.appendChild(helpSwitch);
 
       const nameTag = el('span', 'tag');
       const bdi = document.createElement('bdi');
@@ -209,9 +227,11 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
       meta.appendChild(sessTag);
     }
 
-    meta.appendChild(
+    meta.append(
+      createThemeWipeButton(lang),
       createLangSwitcher(lang, (nextLang) => {
         lang = nextLang;
+        shouldDecodeSlide = true;
         document.title = `${pickText(classData.title, lang)} — ${t('brand', lang)}`;
         render();
         updatePauseDialog();
@@ -238,7 +258,6 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     head.append(meta, h1, sub);
 
     const form = el('form', 'join-form');
-    form.noValidate = false;
 
     const nameField = el('div', 'field');
     const nameLabel = el('label', 'field-label', t('studentNameLabel', lang));
@@ -265,6 +284,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     const submitBtn = el('button', 'btn btn--accent btn--lg');
     submitBtn.type = 'submit';
     submitBtn.append(el('span', '', t('enterClass', lang)), createIcon('arrow-right'));
+    makeMagnetic(submitBtn);
 
     form.append(nameField, submitBtn);
     bindAccessibleFormValidation(form);
@@ -281,6 +301,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
         currentSlide = typeof existing?.currentSlide === 'number' ? existing.currentSlide : (savedDraft?.currentSlide || 0);
         submitted = Boolean(existing?.submitted || savedDraft?.submitted);
         needsHelp = Boolean(existing?.needsHelp);
+        shouldDecodeSlide = true;
 
         unsubSignals?.();
         unsubSignals = sync.subscribeStudentSignals(studentUid, {
@@ -292,6 +313,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
             if (typeof control.lockedSlide === 'number' && control.lockedSlide >= 0 && control.lockedSlide < classData.slides.length) {
               if (currentSlide !== control.lockedSlide) {
                 currentSlide = control.lockedSlide;
+                shouldDecodeSlide = true;
                 needsRender = true;
               }
             }
@@ -322,47 +344,36 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     return shell;
   }
 
+  function goToSlide(idx) {
+    const isLocked = typeof control.lockedSlide === 'number';
+    if (isLocked && idx !== control.lockedSlide) return;
+    if (idx < 0 || idx >= classData.slides.length) return;
+    currentSlide = idx;
+    shouldDecodeSlide = true;
+    queueCloudSave(true);
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function renderWorkspace() {
     const shell = el('main', 'page-shell page-shell--narrow enter');
     const slide = classData.slides[currentSlide] || classData.slides[0];
     const isLocked = typeof control.lockedSlide === 'number';
 
-    // Slide step bar
-    const nav = el('nav', 'slide-nav');
-    nav.setAttribute('aria-label', 'Lesson slides');
-
-    const steps = el('div', 'slide-steps');
-    classData.slides.forEach((s, idx) => {
-      const done = s.questions.every((q) => isAnswered(q, answers[q.id]));
-      const btn = el('button', done ? 'slide-step slide-step--done' : 'slide-step');
-      btn.type = 'button';
-      if (idx === currentSlide) btn.setAttribute('aria-current', 'step');
-      if (isLocked && idx !== control.lockedSlide) btn.disabled = true;
-      btn.append(el('span', 'mono', formatNum(idx + 1, lang)));
-      if (done && idx !== currentSlide) btn.append(createIcon('check'));
-      btn.addEventListener('click', () => {
-        if (isLocked && idx !== control.lockedSlide) return;
-        currentSlide = idx;
-        queueCloudSave(true);
-        render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      });
-      steps.appendChild(btn);
-    });
-
-    const navRight = el('div', 'topbar-meta');
     if (isLocked) {
+      const lockBar = el('div', 'slide-nav');
       const lockTag = el('span', 'tag tag--accent');
       lockTag.append(createIcon('lock'), el('span', '', t('lockedByTeacher', lang)));
-      navRight.appendChild(lockTag);
+      lockBar.appendChild(lockTag);
+      shell.appendChild(lockBar);
     }
-    nav.append(steps, navRight);
-    shell.appendChild(nav);
 
-    // Slide Header
+    // Slide Header (runs Text Decode whenever switching slide tabs)
     const slideHead = el('div', 'margin-accent');
     slideHead.style.marginBlockEnd = '24px';
-    slideHead.append(el('h1', '', pickText(slide.title, lang)));
+    const slideTitle = pickText(slide.title, lang);
+    const h1 = el('h1', '', slideTitle);
+    slideHead.append(h1);
     if (slide.instructions) {
       const desc = el('p', 'hub-subtitle', pickText(slide.instructions, lang));
       desc.style.marginBlockStart = '8px';
@@ -370,7 +381,11 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     }
     shell.appendChild(slideHead);
 
-    // Optional reading passage / stimulus block
+    if (shouldDecodeSlide) {
+      shouldDecodeSlide = false;
+      decodeText(h1, slideTitle);
+    }
+
     if (slide.passage) {
       const passageCard = el('article', 'card');
       passageCard.style.marginBlockEnd = '20px';
@@ -380,7 +395,6 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
       shell.appendChild(passageCard);
     }
 
-    // Questions
     const stack = el('div', 'question-stack');
     const allQs = getAllQuestions(classData);
 
@@ -401,20 +415,12 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
       qHead.append(qLeft);
       qCard.appendChild(qHead);
 
-      // Render activity control by type
-      if (q.type === 'mcq') {
-        qCard.appendChild(renderMcqWidget(q));
-      } else if (q.type === 'short_text' || q.type === 'long_text') {
-        qCard.appendChild(renderTextWidget(q));
-      } else if (q.type === 'fill_blank') {
-        qCard.appendChild(renderFillBlankWidget(q));
-      } else if (q.type === 'match') {
-        qCard.appendChild(renderMatchWidget(q));
-      } else if (q.type === 'canvas') {
-        qCard.appendChild(renderCanvasWidget(q));
-      }
+      if (q.type === 'mcq') qCard.appendChild(renderMcqWidget(q));
+      else if (q.type === 'short_text' || q.type === 'long_text') qCard.appendChild(renderTextWidget(q));
+      else if (q.type === 'fill_blank') qCard.appendChild(renderFillBlankWidget(q));
+      else if (q.type === 'match') qCard.appendChild(renderMatchWidget(q));
+      else if (q.type === 'canvas') qCard.appendChild(renderCanvasWidget(q));
 
-      // Live Teacher Feedback note (if Wedad sent feedback on this question)
       const fb = feedback[q.id];
       if (fb && (fb.note || fb.status)) {
         const noteBox = el('aside', 'teacher-note');
@@ -426,12 +432,13 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
             : fb.status === 'revise'
               ? 'statusRevise'
               : 'statusReviewed';
-        const statusTag = el(
-          'span',
-          fb.status === 'excellent' ? 'tag tag--positive' : fb.status === 'revise' ? 'tag tag--warn' : 'tag',
-          t(statusKey, lang)
+        noteMeta.append(
+          el(
+            'span',
+            fb.status === 'excellent' ? 'tag tag--positive' : fb.status === 'revise' ? 'tag tag--warn' : 'tag',
+            t(statusKey, lang)
+          )
         );
-        noteMeta.append(statusTag);
         noteBox.appendChild(noteMeta);
         if (fb.note) noteBox.appendChild(el('p', '', fb.note));
         qCard.appendChild(noteBox);
@@ -442,7 +449,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
 
     shell.appendChild(stack);
 
-    // Footer slide navigation & submit bar
+    // Footer Navigation — Magnetic Prev/Next & Button-to-Progress Morph for Submit / Save Progress
     const foot = el('div', 'slide-nav');
     foot.style.marginBlockStart = '28px';
 
@@ -450,40 +457,43 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     prevBtn.type = 'button';
     prevBtn.disabled = currentSlide === 0 || isLocked;
     prevBtn.append(createIcon('arrow-left'), el('span', '', t('prevSlide', lang)));
-    prevBtn.addEventListener('click', () => {
-      if (currentSlide > 0 && !isLocked) {
-        currentSlide -= 1;
-        queueCloudSave(true);
-        render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    });
+    makeMagnetic(prevBtn);
+    prevBtn.addEventListener('click', () => goToSlide(currentSlide - 1));
 
     const isLast = currentSlide === classData.slides.length - 1;
-    const nextBtn = el('button', isLast ? 'btn btn--accent btn--lg' : 'btn btn--primary btn--lg');
-    nextBtn.type = 'button';
+    let actionBtn;
     if (!isLast) {
-      nextBtn.disabled = isLocked;
-      nextBtn.append(el('span', '', t('nextSlide', lang)), createIcon('arrow-right'));
-      nextBtn.addEventListener('click', () => {
-        if (currentSlide < classData.slides.length - 1 && !isLocked) {
-          currentSlide += 1;
-          queueCloudSave(true);
-          render();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+      actionBtn = createProgressButton({
+        className: 'btn btn--primary btn--lg',
+        iconName: 'arrow-right',
+        label: t('nextSlide', lang),
+        doneLabel: t('saved', lang),
+        magnetic: true,
+        onAction: async () => {
+          await flushCloudSave();
+          if (!isLocked) {
+            setTimeout(() => goToSlide(currentSlide + 1), 320);
+          }
         }
       });
+      actionBtn.disabled = isLocked;
     } else {
-      nextBtn.append(createIcon('check'), el('span', '', submitted ? t('submitted', lang) : t('submitWork', lang)));
-      nextBtn.addEventListener('click', () => {
-        submitted = true;
-        queueCloudSave(true);
-        showToast(t('submittedNotice', lang));
-        render();
+      actionBtn = createProgressButton({
+        className: 'btn btn--accent btn--lg',
+        iconName: 'check',
+        label: submitted ? t('submitted', lang) : t('submitWork', lang),
+        doneLabel: t('submitted', lang),
+        magnetic: true,
+        onAction: async () => {
+          submitted = true;
+          await flushCloudSave();
+          showToast(t('submittedNotice', lang));
+          setTimeout(() => render(), 1250);
+        }
       });
     }
 
-    foot.append(prevBtn, nextBtn);
+    foot.append(prevBtn, actionBtn);
     shell.appendChild(foot);
 
     if (submitted) {
@@ -496,7 +506,6 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     return shell;
   }
 
-  /* ----- Widget 1: Multiple Choice / Live Poll ----- */
   function renderMcqWidget(q) {
     const list = el('div', 'mcq-list');
     list.setAttribute('role', q.multi ? 'group' : 'radiogroup');
@@ -533,7 +542,6 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     return list;
   }
 
-  /* ----- Widget 2: Short & Long Written Response ----- */
   function renderTextWidget(q) {
     const wrap = el('div', 'field');
     const isLong = q.type === 'long_text';
@@ -563,7 +571,6 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     return wrap;
   }
 
-  /* ----- Widget 3: Fill-in-the-Blank ----- */
   function renderFillBlankWidget(q) {
     const parts = pickText(q.template, lang).split('___');
     const saved = Array.isArray(answers[q.id]) ? [...answers[q.id]] : [];
@@ -589,7 +596,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     return wrap;
   }
 
-  /* ----- Widget 4: Tactile Pair Matching (Mouse & Touch Friendly) ----- */
+  /* ----- Widget 4: Velocity Tilt Drag-to-Match (plus accessible Tap-to-Match) ----- */
   function renderMatchWidget(q) {
     const wrap = el('div', 'field');
     wrap.appendChild(el('p', 'field-hint', t('matchHint', lang)));
@@ -601,6 +608,17 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     const leftCol = el('div', 'match-col');
     const rightCol = el('div', 'match-col');
 
+    const assignPair = (leftId, rightId) => {
+      for (const k of Object.keys(currentPairs)) {
+        if (currentPairs[k] === rightId) delete currentPairs[k];
+      }
+      currentPairs[leftId] = rightId;
+      activeLeft = null;
+      answers[q.id] = { ...currentPairs };
+      queueCloudSave(true);
+      drawBoard();
+    };
+
     const drawBoard = () => {
       leftCol.replaceChildren(el('div', 'match-col-title', pickText(q.leftTitle, lang) || t('matchLeftTitle', lang)));
       rightCol.replaceChildren(el('div', 'match-col-title', pickText(q.rightTitle, lang) || t('matchRightTitle', lang)));
@@ -609,15 +627,29 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
         const num = formatNum(idx + 1, lang);
         const btn = el('button', 'match-item');
         btn.type = 'button';
+        btn.dataset.leftId = pair.id;
         if (activeLeft === pair.id) btn.classList.add('match-item--selected');
         if (currentPairs[pair.id]) btn.classList.add('match-item--paired');
-        btn.append(el('span', '', pickText(pair.left, lang)));
-        const badge = el('span', 'match-badge', currentPairs[pair.id] ? num : '');
-        btn.append(badge);
-        btn.addEventListener('click', () => {
-          activeLeft = activeLeft === pair.id ? null : pair.id;
-          drawBoard();
+
+        const lead = el('span', 'status-inline');
+        const grip = el('span', 'drag-grip');
+        grip.appendChild(createIcon('grip'));
+        lead.append(grip, el('span', '', pickText(pair.left, lang)));
+        btn.append(lead, el('span', 'match-badge', currentPairs[pair.id] ? num : ''));
+
+        // Velocity Tilt Drag onto right-column drop targets (or simple tap fallback)
+        attachVelocityDrag(btn, {
+          dropSelector: `[data-match-right="${q.id}"]`,
+          onDrop: (target) => {
+            const rightId = target.dataset.rightId;
+            if (rightId) assignPair(pair.id, rightId);
+          },
+          onTap: () => {
+            activeLeft = activeLeft === pair.id ? null : pair.id;
+            drawBoard();
+          }
         });
+
         leftCol.appendChild(btn);
       });
 
@@ -630,6 +662,8 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
         const matchedIndex = matchedLeftId ? q.pairs.findIndex((p) => p.id === matchedLeftId) : -1;
         const btn = el('button', 'match-item');
         btn.type = 'button';
+        btn.dataset.matchRight = q.id;
+        btn.dataset.rightId = pair.id;
         if (matchedLeftId) btn.classList.add('match-item--paired');
         btn.append(el('span', '', pickText(pair.right, lang)));
         if (matchedIndex >= 0) {
@@ -637,15 +671,7 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
         }
         btn.addEventListener('click', () => {
           if (!activeLeft) return;
-          // Remove any previous assignment to this right item
-          for (const k of Object.keys(currentPairs)) {
-            if (currentPairs[k] === pair.id) delete currentPairs[k];
-          }
-          currentPairs[activeLeft] = pair.id;
-          activeLeft = null;
-          answers[q.id] = { ...currentPairs };
-          queueCloudSave(true);
-          drawBoard();
+          assignPair(activeLeft, pair.id);
         });
         rightCol.appendChild(btn);
       });
@@ -669,7 +695,6 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     return wrap;
   }
 
-  /* ----- Widget 5: Ruled-Paper Drawing / Annotation Canvas ----- */
   function renderCanvasWidget(q) {
     const shell = el('div', 'canvas-shell');
     const toolbar = el('div', 'canvas-toolbar');
@@ -812,6 +837,8 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
   }
 
   function render() {
+    activeDock?.cleanup?.();
+
     const active = document.activeElement;
     const preserved = active?.dataset?.stuInput
       ? {
@@ -824,6 +851,26 @@ function mountStudentView(classData, { sessionCode, initialLang }) {
     root.replaceChildren();
     root.appendChild(buildTopbar());
     root.appendChild(studentUid ? renderWorkspace() : renderJoinScreen());
+
+    // Bottom Slide Tabs with Tab Pill Glide (active while inside student workspace)
+    if (studentUid) {
+      const isLocked = typeof control.lockedSlide === 'number';
+      activeDock = createBottomTabBar({
+        id: `stu-slides-${classData.id}`,
+        activeId: String(currentSlide),
+        tabs: classData.slides.map((s, idx) => {
+          const done = s.questions.every((q) => isAnswered(q, answers[q.id]));
+          return {
+            id: String(idx),
+            icon: done ? 'check' : 'layers',
+            label: `${lang === 'ar' ? 'شريحة' : 'Slide'} ${formatNum(idx + 1, lang)}`,
+            disabled: isLocked && idx !== control.lockedSlide
+          };
+        }),
+        onSelect: (id) => goToSlide(Number(id))
+      });
+      root.appendChild(activeDock);
+    }
 
     if (preserved) {
       const target = root.querySelector(`[data-stu-input="${CSS.escape(preserved.key)}"]`);

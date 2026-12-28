@@ -1,53 +1,138 @@
-/* Wedad Classroom Studio — Design Tokens
- * Direction: Sunlit study desk — warm archival paper, espresso ink, terracotta teacher margin.
- * Grid: 4px base scale. Logical properties only for seamless Arabic (RTL) and English (LTR).
+/* Wedad Classroom Studio — Design Tokens (Warm Light & Warm Dark)
+ * Direction: Sunlit study desk by day, lamp-lit study desk by night.
+ * Follows Modern Web Guidance: <meta name="color-scheme"> + light-dark() + fallback media query.
  */
 
 :root {
-  /* Warm paper neutral ramp */
-  --bg-page: #f7f4ee;
-  --bg-card: #fdfbf7;
-  --bg-raised: #efe9df;
-  --bg-subtle: #e9e2d6;
-  --bg-ink: #1f1b16;
+  color-scheme: light dark;
 
-  /* Text roles (strictly three + inverse) */
-  --text-primary: #1f1b16;
-  --text-secondary: #5e554a;
-  --text-muted: #766d61;
-  --text-inverse: #fdfbf7;
+  /* Raw Warm Light & Warm Dark ramp values */
+  --l-bg-page: #f7f4ee;
+  --d-bg-page: #161513;
 
-  /* Quiet hairline borders (6-10% of primary ink) */
-  --border-hairline: rgba(31, 27, 22, 0.09);
-  --border-strong: rgba(31, 27, 22, 0.17);
-  --border-focus: #9f3e20;
+  --l-bg-card: #fdfbf7;
+  --d-bg-card: #1c1a18;
 
-  /* One restrained accent: terracotta teacher ink (>= 6:1 contrast with white & card) */
-  --accent: #9f3e20;
-  --accent-hover: #863218;
-  --accent-soft: rgba(159, 62, 32, 0.08);
-  --accent-border: rgba(159, 62, 32, 0.28);
+  --l-bg-raised: #efe9df;
+  --d-bg-raised: #262421;
 
-  /* Semantic roles (toned to sit inside warm ramp) */
-  --positive: #1f7a4c;
-  --positive-soft: rgba(31, 122, 76, 0.09);
-  --warning: #9a6700;
-  --warning-soft: rgba(154, 103, 0, 0.10);
-  --negative: #b91c1c;
-  --negative-soft: rgba(185, 28, 28, 0.08);
+  --l-bg-subtle: #e9e2d6;
+  --d-bg-subtle: #12110f;
+
+  --l-bg-ink: #1f1b16;
+  --d-bg-ink: #efe9de;
+
+  --l-text-primary: #1f1b16;
+  --d-text-primary: #efe9de;
+
+  --l-text-secondary: #5e554a;
+  --d-text-secondary: #aaa398;
+
+  --l-text-muted: #766d61;
+  --d-text-muted: #8a847a;
+
+  --l-text-inverse: #fdfbf7;
+  --d-text-inverse: #161513;
+
+  --l-border-hairline: rgba(31, 27, 22, 0.09);
+  --d-border-hairline: rgba(239, 233, 222, 0.09);
+
+  --l-border-strong: rgba(31, 27, 22, 0.17);
+  --d-border-strong: rgba(239, 233, 222, 0.17);
+
+  /* Terracotta teacher ink (>= 6:1 contrast on both surfaces) */
+  --l-accent: #9f3e20;
+  --d-accent: #d9734f;
+
+  --l-accent-hover: #863218;
+  --d-accent-hover: #e38564;
+
+  --l-accent-ink: #fdfbf7;
+  --d-accent-ink: #161513;
+
+  --l-accent-soft: rgba(159, 62, 32, 0.09);
+  --d-accent-soft: rgba(217, 115, 79, 0.15);
+
+  --l-accent-border: rgba(159, 62, 32, 0.28);
+  --d-accent-border: rgba(217, 115, 79, 0.36);
+
+  /* Semantic roles */
+  --l-positive: #1f7a4c;
+  --d-positive: #4cc38a;
+  --l-positive-soft: rgba(31, 122, 76, 0.09);
+  --d-positive-soft: rgba(76, 195, 138, 0.14);
+
+  --l-warning: #9a6700;
+  --d-warning: #e0a838;
+  --l-warning-soft: rgba(154, 103, 0, 0.10);
+  --d-warning-soft: rgba(224, 168, 56, 0.14);
+
+  --l-negative: #b91c1c;
+  --d-negative: #e5484d;
+  --l-negative-soft: rgba(185, 28, 28, 0.08);
+  --d-negative-soft: rgba(229, 72, 77, 0.14);
+
+  --l-input-focus: #ffffff;
+  --d-input-focus: #211f1c;
+
+  --l-canvas-bg: #ffffff;
+  --d-canvas-bg: #181614;
+
+  --l-canvas-line: rgba(31, 27, 22, 0.06);
+  --d-canvas-line: rgba(239, 233, 222, 0.07);
+
+  --l-shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05);
+  --d-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+
+  --l-shadow-float: 0 12px 32px rgba(31, 27, 22, 0.11);
+  --d-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.48);
+
+  --l-backdrop: rgba(31, 27, 22, 0.44);
+  --d-backdrop: rgba(10, 9, 8, 0.66);
+
+  /* Fallback tokens for older browsers without light-dark() */
+  --bg-page: var(--l-bg-page);
+  --bg-card: var(--l-bg-card);
+  --bg-raised: var(--l-bg-raised);
+  --bg-subtle: var(--l-bg-subtle);
+  --bg-ink: var(--l-bg-ink);
+  --text-primary: var(--l-text-primary);
+  --text-secondary: var(--l-text-secondary);
+  --text-muted: var(--l-text-muted);
+  --text-inverse: var(--l-text-inverse);
+  --border-hairline: var(--l-border-hairline);
+  --border-strong: var(--l-border-strong);
+  --border-focus: var(--l-accent);
+  --accent: var(--l-accent);
+  --accent-hover: var(--l-accent-hover);
+  --accent-ink: var(--l-accent-ink);
+  --accent-soft: var(--l-accent-soft);
+  --accent-border: var(--l-accent-border);
+  --positive: var(--l-positive);
+  --positive-soft: var(--l-positive-soft);
+  --warning: var(--l-warning);
+  --warning-soft: var(--l-warning-soft);
+  --negative: var(--l-negative);
+  --negative-soft: var(--l-negative-soft);
+  --input-focus: var(--l-input-focus);
+  --canvas-bg: var(--l-canvas-bg);
+  --canvas-line: var(--l-canvas-line);
+  --shadow-sm: var(--l-shadow-sm);
+  --shadow-float: var(--l-shadow-float);
+  --backdrop: var(--l-backdrop);
 
   /* Typography */
   --font-sans: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Type scale */
-  --text-xs: 0.8125rem;   /* 13px minimum for Arabic legibility */
-  --text-sm: 0.875rem;    /* 14px */
-  --text-base: 0.9375rem; /* 15px */
-  --text-md: 1.0625rem;   /* 17px */
-  --text-lg: 1.25rem;     /* 20px */
-  --text-xl: 1.75rem;     /* 28px */
-  --text-2xl: 2.125rem;   /* 34px */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.125rem;
 
   /* Spacing scale (4px rhythm) */
   --space-1: 4px;
@@ -67,15 +152,105 @@
   --radius-card: 14px;
   --radius-panel: 18px;
 
-  /* Soft neutral elevation (light theme only) */
-  --shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05);
-  --shadow-float: 0 10px 28px rgba(31, 27, 22, 0.09);
-
-  /* Single motion curve */
+  /* Single easing curve */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 150ms;
-  --dur-med: 200ms;
-  --dur-slow: 320ms;
+  --dur-med: 220ms;
+  --dur-slow: 340ms;
+
+  /* Dark Mode Wipe origin coordinates */
+  --wipe-x: 50vw;
+  --wipe-y: 0px;
+  --wipe-r: 150vmax;
+}
+
+/* Map <meta name="color-scheme"> override back to CSS color-scheme (Modern Web Guidance) */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+/* Automatic light-dark() resolution (Baseline Widely Available) */
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg-page: light-dark(var(--l-bg-page), var(--d-bg-page));
+    --bg-card: light-dark(var(--l-bg-card), var(--d-bg-card));
+    --bg-raised: light-dark(var(--l-bg-raised), var(--d-bg-raised));
+    --bg-subtle: light-dark(var(--l-bg-subtle), var(--d-bg-subtle));
+    --bg-ink: light-dark(var(--l-bg-ink), var(--d-bg-ink));
+    --text-primary: light-dark(var(--l-text-primary), var(--d-text-primary));
+    --text-secondary: light-dark(var(--l-text-secondary), var(--d-text-secondary));
+    --text-muted: light-dark(var(--l-text-muted), var(--d-text-muted));
+    --text-inverse: light-dark(var(--l-text-inverse), var(--d-text-inverse));
+    --border-hairline: light-dark(var(--l-border-hairline), var(--d-border-hairline));
+    --border-strong: light-dark(var(--l-border-strong), var(--d-border-strong));
+    --border-focus: light-dark(var(--l-accent), var(--d-accent));
+    --accent: light-dark(var(--l-accent), var(--d-accent));
+    --accent-hover: light-dark(var(--l-accent-hover), var(--d-accent-hover));
+    --accent-ink: light-dark(var(--l-accent-ink), var(--d-accent-ink));
+    --accent-soft: light-dark(var(--l-accent-soft), var(--d-accent-soft));
+    --accent-border: light-dark(var(--l-accent-border), var(--d-accent-border));
+    --positive: light-dark(var(--l-positive), var(--d-positive));
+    --positive-soft: light-dark(var(--l-positive-soft), var(--d-positive-soft));
+    --warning: light-dark(var(--l-warning), var(--d-warning));
+    --warning-soft: light-dark(var(--l-warning-soft), var(--d-warning-soft));
+    --negative: light-dark(var(--l-negative), var(--d-negative));
+    --negative-soft: light-dark(var(--l-negative-soft), var(--d-negative-soft));
+    --input-focus: light-dark(var(--l-input-focus), var(--d-input-focus));
+    --canvas-bg: light-dark(var(--l-canvas-bg), var(--d-canvas-bg));
+    --canvas-line: light-dark(var(--l-canvas-line), var(--d-canvas-line));
+    --backdrop: light-dark(var(--l-backdrop), var(--d-backdrop));
+  }
+}
+
+/* Non-color dark branching (shadows) */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --shadow-sm: var(--d-shadow-sm);
+    --shadow-float: var(--d-shadow-float);
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --shadow-sm: var(--d-shadow-sm);
+  --shadow-float: var(--d-shadow-float);
+}
+
+/* Fallback for browsers without light-dark() */
+@supports not (color: light-dark(white, black)) {
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg-page: var(--d-bg-page);
+      --bg-card: var(--d-bg-card);
+      --bg-raised: var(--d-bg-raised);
+      --bg-subtle: var(--d-bg-subtle);
+      --bg-ink: var(--d-bg-ink);
+      --text-primary: var(--d-text-primary);
+      --text-secondary: var(--d-text-secondary);
+      --text-muted: var(--d-text-muted);
+      --text-inverse: var(--d-text-inverse);
+      --border-hairline: var(--d-border-hairline);
+      --border-strong: var(--d-border-strong);
+      --accent: var(--d-accent);
+      --accent-hover: var(--d-accent-hover);
+      --accent-ink: var(--d-accent-ink);
+      --accent-soft: var(--d-accent-soft);
+      --accent-border: var(--d-accent-border);
+      --positive: var(--d-positive);
+      --positive-soft: var(--d-positive-soft);
+      --warning: var(--d-warning);
+      --warning-soft: var(--d-warning-soft);
+      --negative: var(--d-negative);
+      --negative-soft: var(--d-negative-soft);
+      --input-focus: var(--d-input-focus);
+      --canvas-bg: var(--d-canvas-bg);
+      --canvas-line: var(--d-canvas-line);
+      --backdrop: var(--d-backdrop);
+    }
+  }
 }
 
 /* RTL typography rules: Arabic needs generous line-height and zero letter-spacing */

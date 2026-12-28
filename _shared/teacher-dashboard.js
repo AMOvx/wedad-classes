@@ -1,14 +1,12 @@
 /* Wedad Classroom Studio — Live Teacher Walkthrough Dashboard
- * Built for Zoom screen sharing:
- *   - Live student presence & completion matrix (responsive semantic table)
- *   - One-click Anonymize Names toggle for safe public walkthroughs
- *   - Spotlight & Side-by-Side Comparison modal (<dialog>)
- *   - Live Pause ("Eyes on Zoom") & Slide Pacing Lock
- *   - Private real-time Teacher Feedback notes & status stamps
- *   - UTF-8 BOM CSV export (opens cleanly in Arabic Excel) + Printable PDF view
+ * Incorporates all 8 bespoke kinetic interactions:
+ *   Dark Mode Wipe, Text Decode on tab switches, Toggle Squash (Hide Names & Pause Class),
+ *   Magnetic Buttons, Bottom Tabs with Tab Pill Glide (Matrix / By Question / By Student),
+ *   Button-to-Progress Morph (Copy Zoom Link / Export CSV / Send Note),
+ *   Velocity Tilt Drag to reorder Student Walkthrough Cards, and Crossfade Icons with Blur.
  */
 
-import { applyLang, createLangSwitcher, formatNum, formatTime, pickText, t } from './i18n.js';
+import { createLangSwitcher, formatNum, formatTime, pickText, t } from './i18n.js';
 import { createIcon } from './icons.js';
 import { createSyncEngine } from './sync-engine.js';
 import {
@@ -18,6 +16,16 @@ import {
   showToast
 } from './dialog-utils.js';
 import { isAnswered } from './class-engine.js';
+import {
+  attachVelocityDrag,
+  createBottomTabBar,
+  createProgressButton,
+  createSquashToggle,
+  createThemeWipeButton,
+  decodeText,
+  initThemeSync,
+  makeMagnetic
+} from './kinetics.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -73,17 +81,21 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
   let authState = { isTeacher: !sync.isCloud, email: sync.teacherEmail, preview: !sync.isCloud };
   let sessionData = { students: {}, control: { paused: false, lockedSlide: null }, feedback: {} };
   let activeView = 'matrix'; // 'matrix' | 'question' | 'student'
+  let shouldDecodeHeader = false;
   let anonymize = false;
   let selectedQuestionId = classData.slides[0]?.questions[0]?.id || '';
   let selectedStudentUid = '';
+  let customStudentOrder = [];
   const compareUids = new Set();
   let unsubSession = null;
   let unsubAuth = null;
+  let activeDock = null;
+
+  initThemeSync();
 
   const allQuestions = flattenQuestions(classData);
   const root = document.getElementById('app');
 
-  // Native Spotlight <dialog>
   const spotlightDialog = document.createElement('dialog');
   spotlightDialog.className = 'dialog--wide';
   spotlightDialog.setAttribute('closedby', 'any');
@@ -95,9 +107,20 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
   document.body.appendChild(spotlightDialog);
 
   function getSortedStudents() {
-    return Object.entries(sessionData.students || {})
+    const raw = Object.entries(sessionData.students || {})
       .map(([uid, s]) => ({ uid, ...s }))
       .sort((a, b) => (b.needsHelp ? 1 : 0) - (a.needsHelp ? 1 : 0) || (a.joinedAt || 0) - (b.joinedAt || 0));
+
+    // Apply teacher's manual drag-reordered sequence when present
+    if (customStudentOrder.length) {
+      const rank = new Map(customStudentOrder.map((id, i) => [id, i]));
+      raw.sort((a, b) => {
+        const ra = rank.has(a.uid) ? rank.get(a.uid) : 9999;
+        const rb = rank.has(b.uid) ? rank.get(b.uid) : 9999;
+        return ra - rb;
+      });
+    }
+    return raw;
   }
 
   function displayName(student, idx) {
@@ -128,6 +151,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     if (!clean) return;
     currentSession = clean;
     compareUids.clear();
+    customStudentOrder = [];
     unsubSession?.();
     sync.destroy();
     sync = createSyncEngine(classData.id, currentSession);
@@ -166,8 +190,6 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       const label = el('div', 'response-card-head');
       const nameBdi = document.createElement('bdi');
       nameBdi.textContent = displayName(stu, idx >= 0 ? idx : 0);
-      label.append(el('strong', '', ''), nameBdi);
-      label.firstChild.remove();
       const nameWrap = el('span', 'field-label');
       nameWrap.appendChild(nameBdi);
       label.append(nameWrap, el('span', 'mono field-hint', formatTime(stu.updatedAt, lang)));
@@ -191,21 +213,25 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     body.appendChild(grid);
 
     const foot = el('div', 'dialog-foot');
-    const anonBtn = el('button', anonymize ? 'btn btn--active btn--sm' : 'btn btn--secondary btn--sm');
-    anonBtn.type = 'button';
-    anonBtn.append(createIcon(anonymize ? 'eye-off' : 'eye'), el('span', '', anonymize ? t('anonymizeOn', lang) : t('anonymizeOff', lang)));
-    anonBtn.addEventListener('click', () => {
-      anonymize = !anonymize;
-      openSpotlight(question, studentEntries);
-      render();
+    const anonSwitch = createSquashToggle({
+      label: anonymize ? t('anonymizeOn', lang) : t('anonymizeOff', lang),
+      checked: anonymize,
+      iconOff: 'eye',
+      iconOn: 'eye-off',
+      onChange: (next) => {
+        anonymize = next;
+        openSpotlight(question, studentEntries);
+        render();
+      }
     });
 
     const doneBtn = el('button', 'btn btn--primary btn--sm', t('close', lang));
     doneBtn.type = 'button';
     doneBtn.autofocus = true;
+    makeMagnetic(doneBtn);
     doneBtn.addEventListener('click', () => spotlightDialog.close());
 
-    foot.append(anonBtn, doneBtn);
+    foot.append(anonSwitch, doneBtn);
     spotlightDialog.append(head, body, foot);
     if (!spotlightDialog.open) spotlightDialog.showModal();
   }
@@ -229,7 +255,6 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       rows.push(row.map(esc).join(','));
     });
 
-    // UTF-8 BOM ensures Arabic text opens cleanly in Excel on Windows/Mac
     const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -272,9 +297,11 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       right.appendChild(outBtn);
     }
 
-    right.appendChild(
+    right.append(
+      createThemeWipeButton(lang),
       createLangSwitcher(lang, (next) => {
         lang = next;
+        shouldDecodeHeader = true;
         document.title = `${pickText(classData.title, lang)} — ${t('teacherPortal', lang)}`;
         render();
       })
@@ -306,11 +333,11 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     const errBanner = el('p', 'error-msg');
     errBanner.style.marginBlockStart = '12px';
 
-    const googleBtn = el('button', 'btn btn--accent btn--lg');
+    const googleBtn = el('button', 'btn btn--accent btn--lg', t('signInGoogle', lang));
     googleBtn.type = 'button';
     googleBtn.style.marginBlockStart = '20px';
     googleBtn.style.inlineSize = '100%';
-    googleBtn.textContent = t('signInGoogle', lang);
+    makeMagnetic(googleBtn);
     googleBtn.addEventListener('click', async () => {
       errBanner.style.display = 'none';
       try {
@@ -343,6 +370,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
 
     const emailBtn = el('button', 'btn btn--secondary btn--lg', t('signInEmail', lang));
     emailBtn.type = 'submit';
+    makeMagnetic(emailBtn);
     form.append(emailField, passField, emailBtn);
     bindAccessibleFormValidation(form);
 
@@ -369,7 +397,23 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     const students = getSortedStudents();
     const ctrl = sessionData.control || { paused: false, lockedSlide: null };
 
-    // Top Session & Zoom Share Strip
+    // View Title Header (Text Decode fires when switching bottom tabs)
+    const viewTitles = {
+      matrix: t('viewMatrix', lang),
+      question: t('viewByQuestion', lang),
+      student: t('viewByStudent', lang)
+    };
+    const headRow = el('div', 'margin-accent');
+    headRow.style.marginBlockEnd = '20px';
+    const viewTitleEl = el('h1', '', viewTitles[activeView]);
+    headRow.appendChild(viewTitleEl);
+    shell.appendChild(headRow);
+    if (shouldDecodeHeader) {
+      shouldDecodeHeader = false;
+      decodeText(viewTitleEl, viewTitles[activeView]);
+    }
+
+    // Session & Zoom Link Strip
     const sessionBar = el('section', 'setup-strip');
     const sessLeft = el('div', 'toolbar-group');
     const sessLabel = el('span', 'field-label', t('sessionCodePrompt', lang));
@@ -388,12 +432,17 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     sessLeft.append(sessLabel, sessInput, switchBtn);
 
     const sessRight = el('div', 'toolbar-group');
-    const copyLinkBtn = el('button', 'btn btn--accent btn--sm');
-    copyLinkBtn.type = 'button';
-    copyLinkBtn.append(createIcon('copy'), el('span', '', t('copyZoomLink', lang)));
-    copyLinkBtn.addEventListener('click', async () => {
-      await copyToClipboard(getStudentZoomUrl());
-      showToast(t('linkCopied', lang));
+    // Button-to-Progress + Magnetic on Copy Zoom Link
+    const copyLinkBtn = createProgressButton({
+      className: 'btn btn--accent btn--sm',
+      iconName: 'copy',
+      label: t('copyZoomLink', lang),
+      doneLabel: t('copiedShort', lang),
+      magnetic: true,
+      onAction: async () => {
+        await copyToClipboard(getStudentZoomUrl());
+        showToast(t('linkCopied', lang));
+      }
     });
 
     const openStuBtn = el('a', 'btn btn--secondary btn--sm');
@@ -401,12 +450,13 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     openStuBtn.target = '_blank';
     openStuBtn.rel = 'noopener';
     openStuBtn.append(createIcon('external'), el('span', '', t('openStudent', lang)));
+    makeMagnetic(openStuBtn);
 
     sessRight.append(copyLinkBtn, openStuBtn);
     sessionBar.append(sessLeft, sessRight);
     shell.appendChild(sessionBar);
 
-    // Compact Stat Cards (pure numbers, tabular-nums, zero fake bars)
+    // Compact Stat Cards
     const onlineCount = students.filter((s) => s.online).length;
     const submittedCount = students.filter((s) => s.submitted).length;
     const helpCount = students.filter((s) => s.needsHelp).length;
@@ -422,13 +472,12 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       : 0;
 
     const stats = el('section', 'stats-row');
-    const statDefs = [
+    [
       { label: t('statOnline', lang), val: `${formatNum(onlineCount, lang)} / ${formatNum(students.length, lang)}` },
       { label: t('statSubmitted', lang), val: formatNum(submittedCount, lang) },
       { label: t('statHelp', lang), val: formatNum(helpCount, lang), accent: helpCount > 0 },
       { label: t('statCompletion', lang), val: `${formatNum(avgPct, lang)}%` }
-    ];
-    statDefs.forEach((sd) => {
+    ].forEach((sd) => {
       const card = el('div', 'stat-card');
       card.append(
         el('span', 'stat-label', sd.label),
@@ -438,50 +487,38 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     });
     shell.appendChild(stats);
 
-    // Controls Toolbar (View Switcher + Zoom Walkthrough Controls + Export)
+    // Zoom Controls Strip (Toggle Squash + Crossfade Blur Icons + Button-to-Progress Export)
     const toolbar = el('section', 'dashboard-toolbar');
 
-    const viewSeg = el('div', 'seg-control');
-    viewSeg.setAttribute('role', 'tablist');
-    [
-      { id: 'matrix', label: t('viewMatrix', lang) },
-      { id: 'question', label: t('viewByQuestion', lang) },
-      { id: 'student', label: t('viewByStudent', lang) }
-    ].forEach((v) => {
-      const b = el('button', 'seg-btn', v.label);
-      b.type = 'button';
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-pressed', String(activeView === v.id));
-      b.addEventListener('click', () => {
-        activeView = v.id;
-        render();
-      });
-      viewSeg.appendChild(b);
-    });
+    const togglesGroup = el('div', 'toolbar-group');
+    togglesGroup.append(
+      createSquashToggle({
+        label: anonymize ? t('anonymizeOn', lang) : t('anonymizeOff', lang),
+        checked: anonymize,
+        iconOff: 'eye',
+        iconOn: 'eye-off',
+        onChange: (next) => {
+          anonymize = next;
+          render();
+        }
+      }),
+      createSquashToggle({
+        label: ctrl.paused ? t('resumeClass', lang) : t('pauseClass', lang),
+        checked: Boolean(ctrl.paused),
+        iconOff: 'pause',
+        iconOn: 'play',
+        danger: true,
+        onChange: (next) => {
+          sync.updateControl({ paused: next });
+        }
+      })
+    );
 
-    const zoomControls = el('div', 'toolbar-group');
+    const rightControls = el('div', 'toolbar-group');
 
-    // 1-click Anonymize toggle
-    const anonBtn = el('button', anonymize ? 'btn btn--active btn--sm' : 'btn btn--secondary btn--sm');
-    anonBtn.type = 'button';
-    anonBtn.append(createIcon(anonymize ? 'eye-off' : 'eye'), el('span', '', anonymize ? t('anonymizeOn', lang) : t('anonymizeOff', lang)));
-    anonBtn.addEventListener('click', () => {
-      anonymize = !anonymize;
-      render();
-    });
-
-    // Pause / Eyes on Zoom toggle
-    const pauseBtn = el('button', ctrl.paused ? 'btn btn--danger btn--sm' : 'btn btn--secondary btn--sm');
-    pauseBtn.type = 'button';
-    pauseBtn.append(createIcon(ctrl.paused ? 'play' : 'pause'), el('span', '', ctrl.paused ? t('resumeClass', lang) : t('pauseClass', lang)));
-    pauseBtn.addEventListener('click', () => {
-      sync.updateControl({ paused: !ctrl.paused });
-    });
-
-    // Slide Pacing selector
     const pacingSel = el('select', 'select');
     pacingSel.style.inlineSize = 'auto';
-    pacingSel.style.minBlockSize = '32px';
+    pacingSel.style.minBlockSize = '34px';
     pacingSel.style.fontSize = 'var(--text-xs)';
     pacingSel.setAttribute('aria-label', t('pacingLock', lang));
     const freeOpt = el('option', '', t('pacingAll', lang));
@@ -498,22 +535,27 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       sync.updateControl({ lockedSlide: val });
     });
 
-    // Export CSV & Print PDF
-    const csvBtn = el('button', 'btn btn--ghost btn--sm');
-    csvBtn.type = 'button';
-    csvBtn.append(createIcon('download'), el('span', '', t('exportCsv', lang)));
-    csvBtn.addEventListener('click', exportCsv);
+    // Button-to-Progress Morph on Export CSV
+    const csvBtn = createProgressButton({
+      className: 'btn btn--secondary btn--sm',
+      iconName: 'download',
+      label: t('exportCsv', lang),
+      doneLabel: t('exportedLabel', lang),
+      magnetic: true,
+      onAction: async () => {
+        exportCsv();
+      }
+    });
 
     const printBtn = el('button', 'btn btn--ghost btn--sm');
     printBtn.type = 'button';
     printBtn.append(createIcon('printer'), el('span', '', t('printReport', lang)));
     printBtn.addEventListener('click', () => window.print());
 
-    zoomControls.append(anonBtn, pauseBtn, pacingSel, csvBtn, printBtn);
-    toolbar.append(viewSeg, zoomControls);
+    rightControls.append(pacingSel, csvBtn, printBtn);
+    toolbar.append(togglesGroup, rightControls);
     shell.appendChild(toolbar);
 
-    // Main Content View
     if (students.length === 0) {
       const empty = el('section', 'card');
       empty.appendChild(el('p', 'hub-subtitle', t('noStudentsYet', lang)));
@@ -521,18 +563,13 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       return shell;
     }
 
-    if (activeView === 'matrix') {
-      shell.appendChild(renderMatrixView(students));
-    } else if (activeView === 'question') {
-      shell.appendChild(renderByQuestionView(students));
-    } else {
-      shell.appendChild(renderByStudentView(students));
-    }
+    if (activeView === 'matrix') shell.appendChild(renderMatrixView(students));
+    else if (activeView === 'question') shell.appendChild(renderByQuestionView(students));
+    else shell.appendChild(renderByStudentView(students));
 
     return shell;
   }
 
-  /* ----- View 1: Live Progress Matrix (Responsive Semantic Table) ----- */
   function renderMatrixView(students) {
     const wrap = el('div', 'table-wrapper');
     wrap.tabIndex = 0;
@@ -570,6 +607,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       nameBtn.addEventListener('click', () => {
         selectedStudentUid = stu.uid;
         activeView = 'student';
+        shouldDecodeHeader = true;
         render();
       });
       nameRow.appendChild(nameBtn);
@@ -615,13 +653,11 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     return wrap;
   }
 
-  /* ----- View 2: By Question Walkthrough (Live Polls + Side-by-Side Compare + Feedback) ----- */
   function renderByQuestionView(students) {
     const layout = el('div', 'walkthrough-layout');
     const activeQ = allQuestions.find((q) => q.id === selectedQuestionId) || allQuestions[0];
     selectedQuestionId = activeQ.id;
 
-    // Question Sidebar
     const side = el('aside', 'question-sidebar');
     side.appendChild(el('span', 'field-hint', t('allQuestions', lang)));
     allQuestions.forEach((q, idx) => {
@@ -636,17 +672,20 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
         selectedQuestionId = q.id;
         compareUids.clear();
         render();
+        const heading = root.querySelector('[data-question-heading]');
+        if (heading) decodeText(heading, pickText(q.prompt, lang));
       });
       side.appendChild(item);
     });
 
-    // Main Question Stage
     const stage = el('section', '');
     const qBanner = el('div', 'card');
     qBanner.style.marginBlockEnd = '20px';
 
     const bannerTop = el('div', 'response-card-head');
-    bannerTop.append(el('h2', '', pickText(activeQ.prompt, lang)));
+    const qTitleEl = el('h2', '', pickText(activeQ.prompt, lang));
+    qTitleEl.dataset.questionHeading = 'true';
+    bannerTop.append(qTitleEl);
 
     if (compareUids.size > 0) {
       const cmpActions = el('div', 'toolbar-group');
@@ -656,6 +695,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
         createIcon('maximize'),
         el('span', '', `${t('compareSelected', lang)} (${formatNum(compareUids.size, lang)})`)
       );
+      makeMagnetic(cmpBtn);
       cmpBtn.addEventListener('click', () => {
         const chosen = students.filter((s) => compareUids.has(s.uid));
         openSpotlight(activeQ, chosen);
@@ -670,8 +710,12 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       bannerTop.append(cmpActions);
     }
     qBanner.appendChild(bannerTop);
+    if (students.length > 1) {
+      const hint = el('p', 'field-hint', t('dragHintTeacher', lang));
+      hint.style.marginBlockStart = '8px';
+      qBanner.appendChild(hint);
+    }
 
-    // Single-accent live poll bar chart for MCQ questions
     if (activeQ.type === 'mcq') {
       const bars = el('div', 'poll-bars');
       bars.style.marginBlockStart = '16px';
@@ -702,15 +746,17 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     }
     stage.appendChild(qBanner);
 
-    // Student Response Cards Grid
     const grid = el('div', 'responses-grid');
     students.forEach((stu, idx) => {
       const selectedForCmp = compareUids.has(stu.uid);
       const card = el('article', selectedForCmp ? 'response-card response-card--compare' : 'response-card');
+      card.dataset.stuCard = stu.uid;
 
       const head = el('div', 'response-card-head');
       const leftMeta = el('div', 'status-inline');
-      leftMeta.append(el('span', stu.online ? 'status-dot status-dot--live' : 'status-dot'));
+      const grip = el('span', 'drag-grip');
+      grip.appendChild(createIcon('grip'));
+      leftMeta.append(grip, el('span', stu.online ? 'status-dot status-dot--live' : 'status-dot'));
       const bdi = document.createElement('bdi');
       bdi.className = 'field-label';
       bdi.textContent = displayName(stu, idx);
@@ -729,6 +775,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       spotBtn.type = 'button';
       spotBtn.setAttribute('aria-label', t('spotlight', lang));
       spotBtn.append(createIcon('maximize'));
+      makeMagnetic(spotBtn, { maxOffset: 5 });
       spotBtn.addEventListener('click', () => openSpotlight(activeQ, [stu]));
 
       cardTools.append(cmpToggle, spotBtn);
@@ -749,8 +796,24 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
         card.appendChild(box);
       }
 
-      // Inline Teacher Feedback Composer
       card.appendChild(renderFeedbackComposer(stu.uid, activeQ.id));
+
+      // Velocity Tilt Drag on Student Cards (only from card header so inputs stay freely selectable)
+      attachVelocityDrag(head, {
+        dropSelector: '[data-stu-card]',
+        onDrop: (targetCard) => {
+          const ids = students.map((s) => s.uid);
+          const from = ids.indexOf(stu.uid);
+          const to = ids.indexOf(targetCard.dataset.stuCard);
+          if (from >= 0 && to >= 0 && from !== to) {
+            ids.splice(from, 1);
+            ids.splice(to, 0, stu.uid);
+            customStudentOrder = ids;
+            render();
+          }
+        }
+      });
+
       grid.appendChild(card);
     });
 
@@ -759,7 +822,6 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     return layout;
   }
 
-  /* ----- View 3: By Student Full Portfolio ----- */
   function renderByStudentView(students) {
     const layout = el('div', 'walkthrough-layout');
     const activeStu = students.find((s) => s.uid === selectedStudentUid) || students[0];
@@ -778,6 +840,8 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       item.addEventListener('click', () => {
         selectedStudentUid = stu.uid;
         render();
+        const heading = root.querySelector('[data-student-heading]');
+        if (heading) decodeText(heading, displayName(stu, idx));
       });
       side.appendChild(item);
     });
@@ -787,6 +851,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     const header = el('div', 'margin-accent');
     const h2 = el('h2', '');
     const bdi = document.createElement('bdi');
+    bdi.dataset.studentHeading = 'true';
     bdi.textContent = displayName(activeStu, activeIdx);
     h2.appendChild(bdi);
     header.append(h2);
@@ -799,6 +864,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       const spotBtn = el('button', 'btn btn--secondary btn--sm');
       spotBtn.type = 'button';
       spotBtn.append(createIcon('maximize'), el('span', '', t('spotlight', lang)));
+      makeMagnetic(spotBtn, { maxOffset: 5 });
       spotBtn.addEventListener('click', () => openSpotlight(q, [activeStu]));
       head.appendChild(spotBtn);
       card.appendChild(head);
@@ -857,25 +923,35 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
       statusSel.appendChild(o);
     });
 
-    const btn = el('button', 'btn btn--secondary btn--sm', t('sendFeedback', lang));
-    btn.type = 'submit';
+    const sendBtn = createProgressButton({
+      className: 'btn btn--secondary btn--sm',
+      iconName: 'message',
+      label: t('sendFeedback', lang),
+      doneLabel: t('doneLabel', lang),
+      magnetic: false,
+      onAction: async () => {
+        await sync.sendTeacherFeedback(studentUid, questionId, {
+          note: input.value,
+          status: statusSel.value
+        });
+        showToast(t('feedbackSent', lang));
+      }
+    });
 
-    row.append(input, statusSel, btn);
+    row.append(input, statusSel, sendBtn);
     form.appendChild(row);
 
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', (e) => {
       e.preventDefault();
-      await sync.sendTeacherFeedback(studentUid, questionId, {
-        note: input.value,
-        status: statusSel.value
-      });
-      showToast(t('feedbackSent', lang));
+      sendBtn.click();
     });
 
     return form;
   }
 
   function render() {
+    activeDock?.cleanup?.();
+
     const active = document.activeElement;
     const preserved = active?.dataset?.fbKey
       ? {
@@ -889,6 +965,25 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
     root.replaceChildren();
     root.appendChild(buildTopbar());
     root.appendChild(authState.isTeacher ? renderDashboardBody() : renderSignInGate());
+
+    // Bottom Tab Bar with Tab Pill Glide (Teacher Views)
+    if (authState.isTeacher) {
+      activeDock = createBottomTabBar({
+        id: `teacher-dock-${classData.id}`,
+        activeId: activeView,
+        tabs: [
+          { id: 'matrix', icon: 'grid', label: t('viewMatrix', lang) },
+          { id: 'question', icon: 'layers', label: t('viewByQuestion', lang) },
+          { id: 'student', icon: 'users', label: t('viewByStudent', lang) }
+        ],
+        onSelect: (nextView) => {
+          activeView = nextView;
+          shouldDecodeHeader = true;
+          render();
+        }
+      });
+      root.appendChild(activeDock);
+    }
 
     if (preserved) {
       const target = root.querySelector(`[data-fb-key="${CSS.escape(preserved.key)}"]`);
@@ -913,6 +1008,7 @@ export function mountTeacherDashboard(classData, { sessionCode, initialLang }) {
   window.addEventListener('beforeunload', () => {
     unsubSession?.();
     unsubAuth?.();
+    activeDock?.cleanup?.();
     sync.destroy();
   });
 

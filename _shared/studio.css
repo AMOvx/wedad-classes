@@ -9,13 +9,13 @@
 }
 
 html {
-  color-scheme: light;
   background-color: var(--bg-page);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  accent-color: var(--accent);
 }
 
 body {
@@ -167,7 +167,8 @@ button {
   max-inline-size: 1440px;
   margin-inline: auto;
   padding-inline: var(--space-6);
-  padding-block: var(--space-8);
+  padding-block-start: var(--space-8);
+  padding-block-end: 108px;
 }
 
 .page-shell--narrow {
@@ -228,12 +229,12 @@ button {
 }
 
 .btn--primary:hover:not(:disabled) {
-  background-color: #342e27;
+  opacity: 0.9;
 }
 
 .btn--accent {
   background-color: var(--accent);
-  color: var(--text-inverse);
+  color: var(--accent-ink);
 }
 
 .btn--accent:hover:not(:disabled) {
@@ -409,7 +410,7 @@ button {
 .select:focus {
   outline: none;
   border-color: var(--accent);
-  background-color: #ffffff;
+  background-color: var(--input-focus);
 }
 
 .input--ltr {
@@ -458,7 +459,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background-color: rgba(31, 27, 22, 0.44);
+  background-color: var(--backdrop);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -814,7 +815,7 @@ dialog[open] {
 .blank-input:focus {
   outline: none;
   border-block-end-color: var(--accent);
-  background-color: #ffffff;
+  background-color: var(--input-focus);
 }
 
 /* Matching / Pair Cards */
@@ -913,8 +914,8 @@ dialog[open] {
   position: relative;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-strong);
-  background-color: #ffffff;
-  background-image: linear-gradient(to bottom, transparent 31px, rgba(31, 27, 22, 0.06) 32px);
+  background-color: var(--canvas-bg);
+  background-image: linear-gradient(to bottom, transparent 31px, var(--canvas-line) 32px);
   background-size: 100% 32px;
   overflow: hidden;
   touch-action: none;
@@ -1329,6 +1330,464 @@ dialog[open] {
 .toast--show {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* =========================================================================
+ * 1. DARK MODE WIPE (View Transitions API radial clip-path wipe)
+ * ========================================================================= */
+.is-theme-wiping::view-transition-old(root),
+.is-theme-wiping::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.is-theme-wiping::view-transition-old(root) {
+  z-index: 1;
+}
+
+.is-theme-wiping::view-transition-new(root) {
+  z-index: 2;
+  animation: theme-wipe-reveal 520ms var(--ease) both;
+}
+
+@keyframes theme-wipe-reveal {
+  from {
+    clip-path: circle(0px at var(--wipe-x) var(--wipe-y));
+  }
+  to {
+    clip-path: circle(var(--wipe-r) at var(--wipe-x) var(--wipe-y));
+  }
+}
+
+.theme-wipe-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  background-color: var(--wipe-bg, #161513);
+  clip-path: circle(0px at var(--wipe-x) var(--wipe-y));
+  transition: clip-path 380ms var(--ease), opacity 200ms var(--ease);
+}
+
+.theme-wipe-fallback.is-active {
+  clip-path: circle(var(--wipe-r) at var(--wipe-x) var(--wipe-y));
+}
+
+.theme-wipe-fallback.is-done {
+  opacity: 0;
+}
+
+.theme-wipe-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+  transition: background-color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease),
+              transform var(--dur-fast) var(--ease);
+}
+
+.theme-wipe-btn:hover {
+  background-color: var(--bg-raised);
+}
+
+.theme-wipe-btn:active {
+  transform: scale(0.95);
+}
+
+/* =========================================================================
+ * 2. CROSSFADE ICONS WITH BLUR
+ * ========================================================================= */
+.icon-morph {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  flex-shrink: 0;
+}
+
+.icon-morph > .icon {
+  grid-area: 1 / 1;
+  transition: opacity 220ms var(--ease),
+              transform 220ms var(--ease),
+              filter 220ms var(--ease);
+}
+
+.icon-morph[data-state="a"] .icon-morph-a,
+.icon-morph[data-state="b"] .icon-morph-b {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+  filter: blur(0px);
+}
+
+.icon-morph[data-state="a"] .icon-morph-b,
+.icon-morph[data-state="b"] .icon-morph-a {
+  opacity: 0;
+  transform: scale(0.72) rotate(-14deg);
+  filter: blur(4px);
+}
+
+/* =========================================================================
+ * 3. TOGGLE SQUASH DESIGN (Stretch & Squash tactile switch, RTL & LTR aware)
+ * ========================================================================= */
+.squash-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 34px;
+  padding-inline: var(--space-3);
+  padding-block: var(--space-1);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+  transition: background-color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease),
+              color var(--dur-fast) var(--ease);
+}
+
+.squash-toggle:hover {
+  background-color: var(--bg-raised);
+}
+
+.squash-toggle[aria-checked="true"] {
+  border-color: var(--accent-border);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.squash-toggle--danger[aria-checked="true"] {
+  border-color: rgba(185, 28, 28, 0.34);
+  background-color: var(--negative-soft);
+  color: var(--negative);
+}
+
+.squash-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  inline-size: 40px;
+  block-size: 22px;
+  padding: 2px;
+  border-radius: 11px;
+  background-color: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+  transition: background-color 220ms var(--ease), border-color 220ms var(--ease);
+}
+
+.squash-toggle[aria-checked="true"] .squash-track {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+
+.squash-toggle--danger[aria-checked="true"] .squash-track {
+  background-color: var(--negative);
+  border-color: var(--negative);
+}
+
+.squash-thumb {
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 999px;
+  background-color: var(--bg-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transform: translateX(0);
+  transition: transform 240ms var(--ease), inline-size 180ms var(--ease);
+  transform-origin: center;
+}
+
+.squash-toggle:active .squash-thumb {
+  inline-size: 22px;
+  transform: translateX(0) scaleY(0.88);
+}
+
+.squash-toggle[aria-checked="true"] .squash-thumb {
+  background-color: var(--accent-ink);
+  transform: translateX(18px);
+}
+
+.squash-toggle[aria-checked="true"]:active .squash-thumb {
+  inline-size: 22px;
+  transform: translateX(12px) scaleY(0.88);
+}
+
+[dir="rtl"] .squash-toggle[aria-checked="true"] .squash-thumb {
+  transform: translateX(-18px);
+}
+
+[dir="rtl"] .squash-toggle[aria-checked="true"]:active .squash-thumb {
+  inline-size: 22px;
+  transform: translateX(-12px) scaleY(0.88);
+}
+
+.squash-track.is-squashing .squash-thumb {
+  animation: thumb-squash-ltr 320ms var(--ease);
+}
+
+[dir="rtl"] .squash-track.is-squashing .squash-thumb {
+  animation: thumb-squash-rtl 320ms var(--ease);
+}
+
+@keyframes thumb-squash-ltr {
+  0% { scale: 1 1; }
+  38% { scale: 1.42 0.80; }
+  72% { scale: 0.94 1.06; }
+  100% { scale: 1 1; }
+}
+
+@keyframes thumb-squash-rtl {
+  0% { scale: 1 1; }
+  38% { scale: 1.42 0.80; }
+  72% { scale: 0.94 1.06; }
+  100% { scale: 1 1; }
+}
+
+/* =========================================================================
+ * 4. MAGNETIC BUTTONS
+ * ========================================================================= */
+.btn-magnetic {
+  will-change: transform;
+}
+
+.btn-magnetic .mag-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  will-change: transform;
+  pointer-events: none;
+}
+
+/* =========================================================================
+ * 5. BOTTOM TABS WITH TAB PILL GLIDE
+ * ========================================================================= */
+.bottom-dock {
+  position: fixed;
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  inset-inline: 12px;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bottom-dock-track {
+  pointer-events: auto;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 4px;
+  border-radius: 14px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float);
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.tab-pill {
+  position: absolute;
+  inset-block: 4px;
+  left: 0;
+  z-index: 0;
+  border-radius: 10px;
+  background-color: var(--bg-ink);
+  transition: transform 320ms var(--ease), width 320ms var(--ease);
+  will-change: transform, width;
+  pointer-events: none;
+}
+
+.dock-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: 40px;
+  padding-inline: var(--space-4);
+  padding-block: var(--space-2);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 220ms var(--ease);
+}
+
+.dock-tab:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.dock-tab[aria-selected="true"] {
+  color: var(--text-inverse);
+}
+
+.dock-tab:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dock-tab-badge {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+/* =========================================================================
+ * 6. BUTTON-TO-PROGRESS MORPH
+ * ========================================================================= */
+.btn-progress {
+  position: relative;
+  overflow: hidden;
+  transition: background-color 240ms var(--ease),
+              border-color 240ms var(--ease),
+              color 240ms var(--ease),
+              border-radius 260ms var(--ease),
+              transform var(--dur-fast) var(--ease);
+}
+
+.btn-progress-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  transition: opacity 180ms var(--ease), transform 220ms var(--ease), filter 180ms var(--ease);
+}
+
+.btn-progress-track {
+  position: absolute;
+  inset-inline: 12px;
+  inset-block-start: 50%;
+  block-size: 6px;
+  margin-block-start: -3px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.24);
+  opacity: 0;
+  transform: scaleX(0.6);
+  pointer-events: none;
+  transition: opacity 200ms var(--ease), transform 260ms var(--ease);
+  overflow: hidden;
+}
+
+.btn--secondary .btn-progress-track,
+.btn--ghost .btn-progress-track {
+  background-color: var(--border-strong);
+}
+
+.btn-progress-fill {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 3px;
+  background-color: currentColor;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 220ms var(--ease);
+}
+
+[dir="rtl"] .btn-progress-fill {
+  transform-origin: right center;
+}
+
+.btn-progress.is-progressing {
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.btn-progress.is-progressing .btn-progress-face {
+  opacity: 0;
+  transform: scale(0.86);
+  filter: blur(3px);
+}
+
+.btn-progress.is-progressing .btn-progress-track {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.btn-progress.is-complete {
+  background-color: var(--positive);
+  border-color: var(--positive);
+  color: #fdfbf7;
+}
+
+/* =========================================================================
+ * 7. VELOCITY TILT TO DRAG
+ * ========================================================================= */
+.vel-draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.vel-dragging-source {
+  opacity: 0.34;
+  border-style: dashed;
+}
+
+.vel-drag-ghost {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  margin: 0 !important;
+  cursor: grabbing;
+  border-color: var(--accent) !important;
+  box-shadow: var(--shadow-float) !important;
+  will-change: transform;
+}
+
+.vel-drop-over {
+  border-color: var(--accent) !important;
+  background-color: var(--accent-soft) !important;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.drag-grip {
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  cursor: grab;
+}
+
+/* =========================================================================
+ * 8. TEXT DECODE & REDUCED MOTION
+ * ========================================================================= */
+.is-decoding {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  .squash-track.is-squashing .squash-thumb,
+  .enter,
+  dialog[open] {
+    animation: none !important;
+  }
+  .tab-pill,
+  .icon-morph > .icon,
+  .btn-progress-face,
+  .btn-progress-track {
+    transition: none !important;
+  }
 }
 
 /* Mobile & Zoom Split-Screen Adjustments */
