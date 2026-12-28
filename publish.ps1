@@ -17,10 +17,10 @@ if ($LASTEXITCODE -ne 0) {
   exit $LASTEXITCODE
 }
 
-git push
+git push -u origin main
 if ($LASTEXITCODE -ne 0) {
-  Write-Error "Push failed. Make sure the GitHub remote is linked."
+  Write-Error "Push failed. Make sure https://github.com/AMOvx/wedad-classes exists."
   exit $LASTEXITCODE
 }
 
-Write-Host "Published to GitHub Pages. Live updates appear in about 30 seconds." -ForegroundColor Green
+Write-Host "Published! Live hub: https://amovx.github.io/wedad-classes/" -ForegroundColor Green
