@@ -14,5 +14,20 @@
         ]
       }
     }
+  },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      "database.rules.json",
+      "publish.ps1",
+      ".git/**",
+      ".gitignore",
+      ".nojekyll",
+      "firebase-debug*.log",
+      "_shared/dev-server.mjs",
+      "**/node_modules/**"
+    ]
   }
 }
